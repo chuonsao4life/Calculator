@@ -1,0 +1,22 @@
+services:
+  calculator:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime
+    image: qt6-calculator:latest
+    environment:
+      - DISPLAY=${DISPLAY:-:0}
+      - QT_X11_NO_MITSHM=1
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+    stdin_open: true
+    tty: true
+
+  test:
+    profiles: ["test"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: test
+    image: qt6-calculator:test

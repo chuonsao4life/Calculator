@@ -1,0 +1,28 @@
+# Build directories
+build/
+build-*/
+dist/
+Output/
+out/
+
+# Compiled binaries & libraries
+*.exe
+*.dll
+*.so
+*.dylib
+*.a
+*.lib
+*.o
+*.obj
+*.pdb
+
+# CMake / IDE files
+CMakeCache.txt
+CMakeFiles/
+CMakeUserPresets.json
+compile_commands.json
+*.user
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

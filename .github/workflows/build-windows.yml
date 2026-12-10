@@ -1,0 +1,104 @@
+name: Build Windows Installer (.exe)
+
+on:
+  push:
+    branches: ["main", "master"]
+    tags: ["v*"]
+  pull_request:
+    branches: ["main", "master"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC x64 developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install Qt 6 (MSVC 2022 64-bit)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.1"
+          host: "windows"
+          target: "desktop"
+          arch: "win64_msvc2022_64"
+          cache: true
+
+      - name: Configure and Build (Release)
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DBUILD_TESTING=ON
+          cmake --build build --parallel
+
+      - name: Run Automated Tests (Offscreen)
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = "offscreen"
+          ctest --test-dir build --output-on-failure
+
+      - name: Stage application and bundle Qt + MSVC Runtime DLLs
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item build\calculator.exe -Destination dist\calculator.exe
+
+          # Bundle Qt6 DLLs and Windows platform plugins
+          windeployqt --release --no-compiler-runtime --no-translations --no-opengl-sw dist\calculator.exe
+
+          # Bundle app-local MSVC C++ Runtime DLLs so target PCs need zero pre-installed environment
+          $crtDir = Get-ChildItem -Path "$env:VCToolsRedistDir\x64" -Directory -Filter "Microsoft.VC14*.CRT" | Select-Object -First 1
+          if (-not $crtDir) {
+            throw "Could not locate MSVC CRT redist directory under $env:VCToolsRedistDir\x64"
+          }
+          Copy-Item "$($crtDir.FullName)\*.dll" -Destination dist\
+
+          Write-Host "Staged files in dist/:"
+          Get-ChildItem -Recurse dist | Select-Object FullName
+
+      - name: Build single-file installer with Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue)?.Source
+          if (-not $iscc) {
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "Inno Setup compiler (ISCC.exe) not found."
+          }
+
+          $appVersion = "1.0.0"
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -match '^v?(\d+\.\d+\.\d+)') {
+            $appVersion = $Matches[1]
+          }
+
+          & $iscc "/DMyAppVersion=$appVersion" installer\setup.iss
+
+          if (-not (Test-Path Output\Calculator-Setup.exe)) {
+            throw "Expected Output\Calculator-Setup.exe was not generated."
+          }
+          Get-Item Output\Calculator-Setup.exe
+
+      - name: Upload Calculator-Setup.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Calculator-Setup-Windows
+          path: Output/Calculator-Setup.exe
+          if-no-files-found: error
+
+      - name: Create GitHub Release (on version tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Output/Calculator-Setup.exe
+          generate_release_notes: true

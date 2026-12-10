@@ -1,0 +1,11 @@
+.git
+.gitignore
+.github
+.vscode
+.idea
+build/
+dist/
+Output/
+installer/
+*.md
+run.sh
